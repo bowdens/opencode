@@ -66,6 +66,10 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
       Flag.optional,
     ),
     prompt: Flag.String("prompt").pipe(Flag.withDescription("Prompt to use"), Flag.optional),
+    worktree: CliFlag.optionalValue("worktree", "name").pipe(
+      Flag.withAlias("w"),
+      Flag.withDescription("Start a new session in a new git worktree, optionally with this name"),
+    ),
   },
   commands: [
     Spec.make("upgrade", {

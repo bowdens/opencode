@@ -13,13 +13,21 @@ import { OPENCODE_ARTIFACT, OPENCODE_CHANNEL, OPENCODE_HIGHLIGHTS, OPENCODE_VERS
 import { Env } from "../../env"
 import { Service } from "@opencode/client/effect/service"
 import { OpenCode } from "@opencode/client/promise"
-import { findSession } from "../../session-target"
+import { createWorktreeLocation, findSession } from "../../session-target"
 import { errorMessage } from "../../util/error"
 
 export default Runtime.handler(Commands, (input) =>
   Effect.gen(function* () {
     const requestedDirectory = Option.getOrUndefined(input.directory)
     const requestedServer = Option.getOrUndefined(input.server)
+    const worktree = Option.getOrUndefined(input.worktree)
+    if (worktree !== undefined && (input.continue || Option.isSome(input.session)))
+      return yield* Effect.fail(
+        new Error("--worktree starts a new session and cannot be combined with --continue or --session"),
+      )
+    // The TUI opens the Location of its working directory, so a remote server's worktree path is unusable here.
+    if (worktree !== undefined && requestedServer !== undefined)
+      return yield* Effect.fail(new Error("--worktree cannot be combined with --server"))
     if (requestedDirectory !== undefined) process.chdir(requestedDirectory)
     const preflight = UpdatePreflight.make()
     yield* Effect.addFinalizer(() => Effect.promise(() => preflight.close()))
@@ -50,6 +58,19 @@ export default Runtime.handler(Commands, (input) =>
         Effect.promise(() => preflight.fail("OpenCode update could not start the new background service")),
       ),
     )
+    if (worktree !== undefined) {
+      const created = yield* Effect.tryPromise({
+        try: () =>
+          createWorktreeLocation({
+            client: OpenCode.make({ baseUrl: server.endpoint.url, headers: Service.headers(server.endpoint) }),
+            location: { directory: process.cwd() },
+            name: worktree === true ? undefined : worktree,
+          }),
+        catch: (cause) => new Error(errorMessage(cause)),
+      })
+      process.stderr.write("worktree " + created.root + "\n")
+      process.chdir(created.directory)
+    }
     const session = Option.getOrUndefined(input.session)
     // A missing --session ID becomes the ID of the session the first prompt creates.
     const sessionExists =
